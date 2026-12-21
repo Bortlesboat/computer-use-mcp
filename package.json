@@ -34,6 +34,7 @@
     "zod": "^4.1.13"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "@tsconfig/node-lts": "^24.0.0",
     "@types/node": "^24.10.1",
     "eslint": "^9.39.1",

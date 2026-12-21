@@ -7,4 +7,8 @@ export default [
 		files: ['e2e/**/*.ts', 'vitest.e2e.config.ts'],
 		languageOptions: {parserOptions: {project: './e2e/tsconfig.json'}},
 	},
+	{
+		files: ['eval/**/*.ts'],
+		languageOptions: {parserOptions: {project: './eval/tsconfig.json'}},
+	},
 ];
