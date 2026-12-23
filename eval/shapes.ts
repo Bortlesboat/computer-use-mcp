@@ -176,6 +176,25 @@ const waits: Shape = {
 	call: current.call,
 };
 
+/** The idea in #75: the current tool, and an optional `wait_ms`, so the model decides whether a screenshot should wait. */
+const waitArgument: Shape = {
+	name: 'wait-argument',
+	proxy(shipped, run) {
+		const server = new McpServer({name: 'wait-argument', version: '1.0.0'});
+		const {general, actions, lines} = wording(shipped);
+		server.registerTool('computer', {
+			description: general,
+			inputSchema: actionInput(actions, lines).extend({wait_ms: z.number().int().min(0).max(10_000).optional().describe('How long to wait before a screenshot, in milliseconds, so the screen has time to react to your last action (default 0)')}),
+			annotations,
+		}, async ({wait_ms: wait = 0, ...args}) => {
+			await sleep(wait);
+			return run(args as Action);
+		});
+		return server;
+	},
+	call: current.call,
+};
+
 /** Tells whether the crosshair is still worth it when screenshots aren't too early. */
 const waitsNoCrosshair: Shape = {...waits, name: 'waits-no-crosshair', env: crosshairOff};
 
@@ -308,4 +327,4 @@ const oneWindow: Shape = {
 	call: current.call,
 };
 
-export const shapes = Object.fromEntries([current, perAction, hybrid, noCrosshair, waits, waitsNoCrosshair, combined, combinedDrag, autoScreenshot, elements, oneWindow].map((shape) => [shape.name, shape]));
+export const shapes = Object.fromEntries([current, perAction, hybrid, noCrosshair, waits, waitsNoCrosshair, combined, combinedDrag, autoScreenshot, elements, oneWindow, waitArgument].map((shape) => [shape.name, shape]));
