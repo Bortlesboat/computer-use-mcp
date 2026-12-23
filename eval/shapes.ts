@@ -81,39 +81,41 @@ const current: Shape = {
 	call: (action) => ({name: 'computer', input: {...action}}),
 };
 
+function perActionServer(shipped: Tool, run: Run, options: {without?: string} = {}): McpServer {
+	const server = new McpServer({name: 'per-action', version: '1.0.0'});
+	const {actions, lines} = wording(shipped);
+	const at = {coordinate};
+	const maybeAt = {coordinate: coordinate.optional()};
+	const text = {text: z.string().describe('Text to type or key command to execute')};
+	const inputs: Record<string, z.ZodRawShape> = {
+		key: text, type: text, mouse_move: at, left_click_drag: at, left_click: maybeAt, right_click: maybeAt, middle_click: maybeAt, double_click: maybeAt, get_cursor_position: {},
+	};
+
+	registerScreenshot(server, shipped, run);
+	for (const action of actions.filter((name) => name !== options.without)) {
+		const input = inputs[action];
+		if (input) {
+			server.registerTool(action, {description: lines.get(action)!, inputSchema: z.object(input).strict(), annotations}, async (args) => run({action, ...args}));
+		}
+	}
+
+	// The shipped tool folds direction and amount into `text`. A scroll tool wouldn't.
+	server.registerTool('scroll', {
+		description: 'Scroll the screen in a specified direction. Moves to the coordinate first.',
+		inputSchema: z.object({
+			coordinate,
+			direction: z.enum(['up', 'down', 'left', 'right']),
+			amount: z.number().int().positive().optional().describe('Pixels to scroll (default 300)'),
+		}).strict(),
+		annotations,
+	}, async (args) => run({action: 'scroll', coordinate: args.coordinate as [number, number], text: args.amount === undefined ? args.direction : `${args.direction}:${args.amount}`}));
+	return server;
+}
+
 /** One tool per action, each with only the arguments it uses. */
 const perAction: Shape = {
 	name: 'per-action',
-	proxy(shipped, run) {
-		const server = new McpServer({name: 'per-action', version: '1.0.0'});
-		const {actions, lines} = wording(shipped);
-		const at = {coordinate};
-		const maybeAt = {coordinate: coordinate.optional()};
-		const text = {text: z.string().describe('Text to type or key command to execute')};
-		const inputs: Record<string, z.ZodRawShape> = {
-			key: text, type: text, mouse_move: at, left_click_drag: at, left_click: maybeAt, right_click: maybeAt, middle_click: maybeAt, double_click: maybeAt, get_cursor_position: {},
-		};
-
-		registerScreenshot(server, shipped, run);
-		for (const action of actions) {
-			const input = inputs[action];
-			if (input) {
-				server.registerTool(action, {description: lines.get(action)!, inputSchema: z.object(input).strict(), annotations}, async (args) => run({action, ...args}));
-			}
-		}
-
-		// The shipped tool folds direction and amount into `text`. A scroll tool wouldn't.
-		server.registerTool('scroll', {
-			description: 'Scroll the screen in a specified direction. Moves to the coordinate first.',
-			inputSchema: z.object({
-				coordinate,
-				direction: z.enum(['up', 'down', 'left', 'right']),
-				amount: z.number().int().positive().optional().describe('Pixels to scroll (default 300)'),
-			}).strict(),
-			annotations,
-		}, async (args) => run({action: 'scroll', coordinate: args.coordinate as [number, number], text: args.amount === undefined ? args.direction : `${args.direction}:${args.amount}`}));
-		return server;
-	},
+	proxy: (shipped, run) => perActionServer(shipped, run),
 	call({action, ...input}) {
 		if (action !== 'scroll') {
 			return {name: action, input};
@@ -183,6 +185,23 @@ const combined: Shape = {
 	name: 'combined',
 	env: crosshairOff,
 	proxy: (shipped, run, desktop) => perAction.proxy!(shipped, waiting(run), desktop),
+};
+
+/** `combined`, but a drag says where it starts. The shipped tool drags from wherever the cursor is. */
+const combinedDrag: Shape = {
+	...combined,
+	name: 'combined-drag',
+	proxy(shipped, run) {
+		const settled = waiting(run);
+		const server = perActionServer(shipped, settled, {without: 'left_click_drag'});
+		server.registerTool('left_click_drag', {
+			description: 'Click and drag the cursor from start_coordinate to coordinate on the screen.', inputSchema: z.object({start_coordinate: coordinate, coordinate}).strict(), annotations,
+		}, async (args) => {
+			const moved = await settled({action: 'mouse_move', coordinate: args.start_coordinate as [number, number]});
+			return moved.isError ? moved : settled({action: 'left_click_drag', coordinate: args.coordinate as [number, number]});
+		});
+		return server;
+	},
 };
 
 /** The current tool, but every action returns a screenshot taken a second later. */
@@ -289,4 +308,4 @@ const oneWindow: Shape = {
 	call: current.call,
 };
 
-export const shapes = Object.fromEntries([current, perAction, hybrid, noCrosshair, waits, waitsNoCrosshair, combined, autoScreenshot, elements, oneWindow].map((shape) => [shape.name, shape]));
+export const shapes = Object.fromEntries([current, perAction, hybrid, noCrosshair, waits, waitsNoCrosshair, combined, combinedDrag, autoScreenshot, elements, oneWindow].map((shape) => [shape.name, shape]));

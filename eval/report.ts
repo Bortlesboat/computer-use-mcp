@@ -14,6 +14,9 @@ const unique = (key: 'shape' | 'model' | 'task') => [...new Set(runs.map((run) =
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const badArguments = (run: Run) => run.calls.filter((call) => call.error === 'schema' || call.error === 'value').length;
 const seconds = (run: Run) => run.modelSeconds + run.toolSeconds;
+const isScreenshot = ({name, input}: CallRecord) => name === 'get_screenshot' || (input as {action?: string}).action === 'get_screenshot';
+/** Screenshots asked for straight after another one, which mostly means that one came too early. */
+const lookedAgain = (run: Run) => run.calls.filter((call, index) => index > 0 && isScreenshot(call) && isScreenshot(run.calls[index - 1]!)).length;
 
 /** 95% Wilson interval for a pass rate, in percent. */
 function wilson(passes: number, total: number): string {
@@ -49,11 +52,11 @@ function table(header: string[], rows: (string | number)[][]): void {
 function summary(group: Run[]): (string | number)[] {
 	const passes = group.filter((run) => run.pass).length;
 	const calls = group.flatMap((run) => run.calls).length;
-	return [`${passes}/${group.length}`, wilson(passes, group.length), mean(group.map((run) => run.calls.length)).toFixed(1), mean(group.map((run) => run.turns)).toFixed(1), mean(group.map(seconds)).toFixed(0), `${group.map(badArguments).reduce((a, b) => a + b, 0)}/${calls}`, mean(group.map((run) => run.cost)).toFixed(3)];
+	return [`${passes}/${group.length}`, wilson(passes, group.length), mean(group.map((run) => run.calls.length)).toFixed(1), mean(group.map(lookedAgain)).toFixed(1), mean(group.map((run) => run.turns)).toFixed(1), mean(group.map(seconds)).toFixed(0), `${group.map(badArguments).reduce((a, b) => a + b, 0)}/${calls}`, mean(group.map((run) => run.cost)).toFixed(3)];
 }
 
-const columns = ['Passed', '95% range', 'Tool calls', 'Turns', 'Seconds', 'Bad arguments', 'Dollars'];
-console.log(`${runs.length} runs. Tool calls, turns, seconds and dollars are averages per run.\n`);
+const columns = ['Passed', '95% range', 'Tool calls', 'Looked again', 'Turns', 'Seconds', 'Bad arguments', 'Dollars'];
+console.log(`${runs.length} runs. Tool calls, turns, seconds and dollars are averages per run. "Looked again" counts screenshots taken straight after another screenshot.\n`);
 table(['Shape', ...columns], unique('shape').map((shape) => [shape, ...summary(runs.filter((run) => run.shape === shape))]));
 console.log('Difference from `current`, same model and task, with a 95% range:\n');
 table(['Shape', 'Tool calls', 'Seconds'], unique('shape').filter((shape) => shape !== 'current').map((shape) => [shape, versusCurrent(shape, (run) => run.calls.length), versusCurrent(shape, seconds)]));

@@ -77,6 +77,14 @@ describe.each(['per-action', 'hybrid', 'waits', 'combined', 'auto-screenshot', '
 	});
 });
 
+test('combined-drag goes to the start before it drags', async () => {
+	const {client, actions} = await recorded('combined-drag');
+	await client.callTool({name: 'left_click_drag', arguments: {start_coordinate: [1, 2], coordinate: [10, 20]}});
+	expect(actions).toEqual([{action: 'mouse_move', coordinate: [1, 2]}, {action: 'left_click_drag', coordinate: [10, 20]}]);
+	const noStart = await client.callTool({name: 'left_click_drag', arguments: {coordinate: [10, 20]}});
+	expect(errorKind(noStart as never)).toBe('schema');
+});
+
 test('auto-screenshot adds a screenshot to every action that can change the screen', async () => {
 	const {client, actions} = await recorded('auto-screenshot');
 	const {content} = await client.callTool({name: 'computer', arguments: {action: 'key', text: 'Return'}});
