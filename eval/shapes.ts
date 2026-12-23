@@ -141,32 +141,48 @@ const hybrid: Shape = {
 	call: (action) => action.action === 'get_screenshot' ? {name: 'get_screenshot', input: {}} : {name: 'input', input: {...action}},
 };
 
+const crosshairOff = {COMPUTER_USE_CROSSHAIR: '0'};
+
 /** The current tool, without the red crosshair and the advice about it. */
 const noCrosshair: Shape = {
 	name: 'no-crosshair',
-	env: {COMPUTER_USE_CROSSHAIR: '0'},
+	env: crosshairOff,
 	call: current.call,
 };
+
+/** Hold a screenshot back until a second after the last action, so it shows what the action did. */
+function waiting(run: Run): Run {
+	let ready = 0;
+	return async (action) => {
+		if (action.action === 'get_screenshot') {
+			await sleep(Math.max(0, ready - Date.now()));
+		}
+
+		const result = await run(action);
+		if (!looks.has(action.action)) {
+			ready = Date.now() + reaction;
+		}
+
+		return result;
+	};
+}
 
 /** The current tool, but a screenshot waits until a second after the last action. */
 const waits: Shape = {
 	name: 'waits',
-	proxy(shipped, run) {
-		let ready = 0;
-		return wrapped(shipped, async (action) => {
-			if (action.action === 'get_screenshot') {
-				await sleep(Math.max(0, ready - Date.now()));
-			}
-
-			const result = await run(action);
-			if (!looks.has(action.action)) {
-				ready = Date.now() + reaction;
-			}
-
-			return result;
-		});
-	},
+	proxy: (shipped, run) => wrapped(shipped, waiting(run)),
 	call: current.call,
+};
+
+/** Tells whether the crosshair is still worth it when screenshots aren't too early. */
+const waitsNoCrosshair: Shape = {...waits, name: 'waits-no-crosshair', env: crosshairOff};
+
+/** One tool per action, screenshots that wait, and no crosshair. */
+const combined: Shape = {
+	...perAction,
+	name: 'combined',
+	env: crosshairOff,
+	proxy: (shipped, run, desktop) => perAction.proxy!(shipped, waiting(run), desktop),
 };
 
 /** The current tool, but every action returns a screenshot taken a second later. */
@@ -273,4 +289,4 @@ const oneWindow: Shape = {
 	call: current.call,
 };
 
-export const shapes = Object.fromEntries([current, perAction, hybrid, noCrosshair, waits, autoScreenshot, elements, oneWindow].map((shape) => [shape.name, shape]));
+export const shapes = Object.fromEntries([current, perAction, hybrid, noCrosshair, waits, waitsNoCrosshair, combined, autoScreenshot, elements, oneWindow].map((shape) => [shape.name, shape]));

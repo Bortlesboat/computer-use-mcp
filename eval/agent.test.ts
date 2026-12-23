@@ -46,7 +46,7 @@ const everyAction: Action[] = [
 	{action: 'get_cursor_position'},
 ];
 
-describe.each(['per-action', 'hybrid', 'waits', 'auto-screenshot', 'elements', 'one-window'])('%s', (name) => {
+describe.each(['per-action', 'hybrid', 'waits', 'combined', 'auto-screenshot', 'elements', 'one-window'])('%s', (name) => {
 	test.skipIf(name === 'auto-screenshot')('passes every action on unchanged', async () => {
 		const {client, actions} = await recorded(name);
 		for (const action of everyAction) {
@@ -86,11 +86,12 @@ test('auto-screenshot adds a screenshot to every action that can change the scre
 	expect(actions.map(({action}) => action)).toEqual(['key', 'get_screenshot', 'get_cursor_position', 'get_screenshot']);
 });
 
-test('waits holds a screenshot back until a second after the last action', async () => {
-	const {client} = await recorded('waits');
+test.each(['waits', 'combined'])('%s holds a screenshot back until a second after the last action', async (name) => {
+	const {client} = await recorded(name);
 	const seconds = async (action: string) => {
+		const call = shapes[name]!.call({action});
 		const start = performance.now();
-		await client.callTool({name: 'computer', arguments: {action}});
+		await client.callTool({name: call.name, arguments: call.input});
 		return (performance.now() - start) / 1000;
 	};
 

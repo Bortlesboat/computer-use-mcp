@@ -9,6 +9,8 @@ Gives Claude the same five tasks with different versions of the tool, and counts
 | `hybrid` | `get_screenshot`, and one `input` tool for everything else |
 | `no-crosshair` | `current` without the red crosshair or the advice about it |
 | `waits` | `current`, but a screenshot waits until a second after the last action |
+| `waits-no-crosshair` | `waits` without the crosshair |
+| `combined` | `per-action`, with screenshots that wait and no crosshair |
 | `auto-screenshot` | `current`, but every action returns a screenshot taken a second later |
 | `elements` | `current`, and `get_elements`, which lists the buttons, fields and text on the screen from the accessibility tree |
 | `one-window` | `current`, which can also show and click inside one window, and `list_windows` |
@@ -27,7 +29,7 @@ docker build --platform linux/amd64 -t computer-use-mcp-desktop-accessible eval/
 # Free. "scripted" plays a known solution and should always pass. "idle" does nothing and should always fail.
 node eval/run.ts --model scripted,idle --out eval/results/check
 
-# 240 runs with Claude. Needs ANTHROPIC_API_KEY, which stays outside the container.
+# 300 runs with Claude. Needs ANTHROPIC_API_KEY, which stays outside the container.
 node eval/run.ts --tries 3 --budget 40 --out eval/results/first
 node eval/report.ts eval/results/first
 ```
