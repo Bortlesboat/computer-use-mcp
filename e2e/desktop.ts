@@ -6,15 +6,18 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const run = promisify(execFile);
-const image = 'computer-use-mcp-desktop';
-
 /** A fresh desktop in its own container, with no network. */
 export class Desktop {
 	readonly name = `computer-use-mcp-${randomUUID().slice(0, 8)}`;
+	readonly image: string;
+
+	constructor(image = 'computer-use-mcp-desktop') {
+		this.image = image;
+	}
 
 	async start(): Promise<void> {
 		// nut.js has no linux/arm64 build (#16), so an Apple silicon Mac needs the amd64 image too.
-		await run('docker', ['run', '--platform', 'linux/amd64', '--rm', '--init', '--detach', '--network', 'none', '--cpus', '2', '--memory', '2g', '--shm-size', '256m', '--hostname', 'desktop', '--name', this.name, image]);
+		await run('docker', ['run', '--platform', 'linux/amd64', '--rm', '--init', '--detach', '--network', 'none', '--cpus', '2', '--memory', '2g', '--shm-size', '256m', '--hostname', 'desktop', '--name', this.name, this.image]);
 		await this.waitFor('xdotool search --onlyvisible --class pcmanfm && (exec 3<>/dev/tcp/localhost/8000)');
 	}
 

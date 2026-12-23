@@ -60,7 +60,7 @@ async function connect(shape: Shape, desktop: Desktop): Promise<{server: Client;
 	}
 
 	const {tools} = await shipped.listTools();
-	const proxy = shape.proxy(tools[0]!, async (action) => shipped.callTool({name: 'computer', arguments: action}) as Promise<CallToolResult>);
+	const proxy = shape.proxy(tools[0]!, async (action) => shipped.callTool({name: 'computer', arguments: action}) as Promise<CallToolResult>, desktop);
 	const [near, far] = InMemoryTransport.createLinkedPair();
 	const server = new Client({name: 'toolset-eval', version: '1.0.0'});
 	await proxy.connect(far);
@@ -102,7 +102,7 @@ async function runJob({shape, model, task, attempt}: Job): Promise<string> {
 		return 'already done';
 	}
 
-	const desktop = new Desktop();
+	const desktop = new Desktop(shape.image);
 	try {
 		await desktop.start();
 		await task.setup?.(desktop);

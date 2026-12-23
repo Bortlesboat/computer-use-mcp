@@ -1,7 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
-import type {Tool} from '@modelcontextprotocol/sdk/types.js';
+import type {CallToolResult, Tool} from '@modelcontextprotocol/sdk/types.js';
+import sharp from 'sharp';
 import {describe, expect, test} from 'vitest';
 import {createServer} from '../src/index.js';
 import {errorKind, runAgent} from './agent.ts';
@@ -16,14 +17,16 @@ async function connect(server: {connect: (transport: InMemoryTransport) => Promi
 	return client;
 }
 
+const ok: CallToolResult = {content: [{type: 'text', text: '{"ok": true}'}]};
+
 /** A shape in front of a fake desktop that only writes down what it was asked to do. */
-async function recorded(name: string) {
+async function recorded(name: string, {result = ok, sh = async () => ''}: {result?: CallToolResult; sh?: (script: string) => Promise<string>} = {}) {
 	const shipped = (await (await connect(createServer())).listTools()).tools[0] as Tool;
 	const actions: Action[] = [];
 	const client = await connect(shapes[name]!.proxy!(shipped, async (action) => {
 		actions.push(action);
-		return {content: [{type: 'text', text: '{"ok": true}'}]};
-	}));
+		return result;
+	}, {sh}));
 	return {client, actions, shipped};
 }
 
@@ -43,8 +46,8 @@ const everyAction: Action[] = [
 	{action: 'get_cursor_position'},
 ];
 
-describe.each(['per-action', 'hybrid'])('%s', (name) => {
-	test('passes every action on unchanged', async () => {
+describe.each(['per-action', 'hybrid', 'waits', 'auto-screenshot', 'elements', 'one-window'])('%s', (name) => {
+	test.skipIf(name === 'auto-screenshot')('passes every action on unchanged', async () => {
 		const {client, actions} = await recorded(name);
 		for (const action of everyAction) {
 			const {name: tool, input} = shapes[name]!.call(action);
@@ -60,7 +63,7 @@ describe.each(['per-action', 'hybrid'])('%s', (name) => {
 		const offered = JSON.stringify((await client.listTools()).tools);
 		const action = shipped.inputSchema.properties!.action as {description: string};
 		const lines = action.description.split('\n').slice(1).filter((line) => !line.startsWith('* scroll'));
-		for (const text of [...lines.map((line) => line.replace(/^\* \w+: /, '')), shipped.description!]) {
+		for (const text of [...lines.map((line) => line.replace(/^\* \w+: /, '')), ...shipped.description!.split('\n')]) {
 			expect(offered).toContain(JSON.stringify(text).slice(1, -1));
 		}
 	});
@@ -71,6 +74,80 @@ describe.each(['per-action', 'hybrid'])('%s', (name) => {
 		expect(errorKind(await client.callTool({name: bad.name, arguments: bad.input}) as never)).toBe('schema');
 		expect(errorKind(await client.callTool({name: 'no_such_tool', arguments: {}}) as never)).toBe('schema');
 		expect(actions).toEqual([]);
+	});
+});
+
+test('auto-screenshot adds a screenshot to every action that can change the screen', async () => {
+	const {client, actions} = await recorded('auto-screenshot');
+	const {content} = await client.callTool({name: 'computer', arguments: {action: 'key', text: 'Return'}});
+	expect(content).toHaveLength(2);
+	await client.callTool({name: 'computer', arguments: {action: 'get_cursor_position'}});
+	await client.callTool({name: 'computer', arguments: {action: 'get_screenshot'}});
+	expect(actions.map(({action}) => action)).toEqual(['key', 'get_screenshot', 'get_cursor_position', 'get_screenshot']);
+});
+
+test('waits holds a screenshot back until a second after the last action', async () => {
+	const {client} = await recorded('waits');
+	const seconds = async (action: string) => {
+		const start = performance.now();
+		await client.callTool({name: 'computer', arguments: {action}});
+		return (performance.now() - start) / 1000;
+	};
+
+	expect(await seconds('get_screenshot')).toBeLessThan(0.5);
+	expect(await seconds('left_click')).toBeLessThan(0.5);
+	expect(await seconds('get_screenshot')).toBeGreaterThan(0.9);
+	expect(await seconds('get_screenshot')).toBeLessThan(0.5);
+});
+
+describe('one-window', () => {
+	// A 1000x800 screen, so a screenshot pixel is a screen pixel. The menu sticks out below the first window.
+	const scripts: string[] = [];
+	const sh = async (script: string) => {
+		scripts.push(script);
+		return script === 'xdotool getdisplaygeometry'
+			? '1000 800'
+			: `window 5 110 130 200 100 10 10 30 10 - my notes - Editor
+window 6 0 0 1000 800 0 0 0 0 active Browser
+menu 120 140 50 300`;
+	};
+
+	const screenshot = async () => ({
+		content: [
+			{type: 'text' as const, text: '{"image_width":1000,"image_height":800}'},
+			{
+				type: 'image' as const, mimeType: 'image/png', data: (await sharp({
+					create: {
+						width: 1000, height: 800, channels: 3, background: 'white',
+					},
+				}).png().toBuffer()).toString('base64'),
+			},
+		],
+	});
+
+	test('lists the windows with their frames', async () => {
+		const {client} = await recorded('one-window', {sh});
+		const {content} = await client.callTool({name: 'list_windows', arguments: {}}) as CallToolResult;
+		expect(content).toEqual([{type: 'text', text: '5 "my notes - Editor" 220x140\n6 "Browser" 1000x800 active'}]);
+	});
+
+	test('shows only the window, with room for its open menu, and brings it to the front', async () => {
+		const {client} = await recorded('one-window', {sh, result: await screenshot()});
+		const {content} = await client.callTool({name: 'computer', arguments: {action: 'get_screenshot', window: 5}}) as CallToolResult;
+		expect(content[0]).toEqual({type: 'text', text: '{"image_width":220,"image_height":340}'});
+		expect(await sharp(Buffer.from((content[1] as {data: string}).data, 'base64')).metadata()).toMatchObject({width: 220, height: 340});
+		expect(scripts).toContain('xdotool windowactivate --sync 5');
+	});
+
+	test('counts coordinates from the corner of the window', async () => {
+		const {client, actions} = await recorded('one-window', {sh});
+		await client.callTool({name: 'computer', arguments: {action: 'left_click', coordinate: [15, 40], window: 5}});
+		expect(actions).toEqual([{action: 'left_click', coordinate: [115, 140]}]);
+
+		const outside = await client.callTool({name: 'computer', arguments: {action: 'left_click', coordinate: [220, 40], window: 5}});
+		expect(errorKind(outside as never)).toBe('value');
+		expect(errorKind(await client.callTool({name: 'computer', arguments: {action: 'left_click', window: 7}}) as never)).toBe('value');
+		expect(actions).toHaveLength(1);
 	});
 });
 

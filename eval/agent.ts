@@ -34,7 +34,7 @@ export function errorKind(result: CallToolResult): CallRecord['error'] {
 		return 'schema';
 	}
 
-	return /^(Text|Coordinate|Scroll direction) required|^Invalid (key|scroll)|^Coordinates .* outside display bounds/.test(text) ? 'value' : 'other';
+	return /^(Text|Coordinate|Scroll direction) required|^Invalid (key|scroll|window)|^Coordinates .* outside/.test(text) ? 'value' : 'other';
 }
 
 /** The usual loop: ask, run the tool calls in order, send the results back, until the model stops calling tools. */

@@ -3,13 +3,16 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type {Ask} from './agent.ts';
 import type {Action, Shape} from './shapes.ts';
 
-/** US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing on December 21, 2026. */
+/** US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing on December 22, 2026. Haiku's are for prompts up to 100,000 tokens. */
 const prices: Record<string, {input: number; cacheWrite: number; cacheRead: number; output: number}> = {
 	'claude-opus-5-6': {
 		input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20,
 	},
 	'claude-sonnet-5-6': {
 		input: 2, cacheWrite: 2.5, cacheRead: 0.1, output: 10,
+	},
+	'claude-haiku-5-5': {
+		input: 0.1, cacheWrite: 0.125, cacheRead: 0.01, output: 0.5,
 	},
 };
 
